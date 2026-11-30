@@ -54,6 +54,13 @@ struct WatchActiveWorkout: Codable, Equatable, Sendable {
     /// Captured timer duration; nil supports older v2 snapshots and idle workouts.
     var restDurationSeconds: Int? = nil
 
+    /// Nil indicates an older phone that does not support finish-time version choices.
+    var hasTemplateChanges: Bool? = nil
+
+    var canSaveTemplateVersion: Bool? = nil
+    var hasTemplatePrescriptionChanges: Bool? = nil
+    var templateVersionReview: Data? = nil
+
     struct NextIncompleteSet: Equatable, Sendable {
         let exerciseIndex: Int
         let setIndex: Int
@@ -80,11 +87,13 @@ struct WatchActiveWorkout: Codable, Equatable, Sendable {
 enum WatchAction: Codable, Equatable, Sendable {
     case startTemplate(id: UUID)
     case startEmpty
-    case completeSet(setID: UUID, weight: Double, reps: Int, completedAt: Date, restTimerID: UUID)
+    case completeSet(setID: UUID, weight: Double, reps: Int, completedAt: Date, restTimerID: UUID, valuesEdited: Bool? = nil)
     case uncompleteSet(setID: UUID)
     case skipRest(workoutID: UUID, restTimerID: UUID)
     case extendRest(workoutID: UUID, restTimerID: UUID, seconds: Int, requestedAt: Date, resultingRestTimerID: UUID)
     case finish(workoutID: UUID)
+    case finishIfUnchanged(workoutID: UUID)
+    case finishWithTemplateVersion(workoutID: UUID, reviewedPrescription: Data)
     case discard(workoutID: UUID)
 }
 
@@ -101,7 +110,7 @@ struct WatchTerminalResult: Codable, Equatable, Sendable {
 
     init?(request: WatchActionRequest, succeeded: Bool) {
         switch request.action {
-        case .finish(let id): workoutID = id; isFinish = true
+        case .finish(let id), .finishIfUnchanged(let id), .finishWithTemplateVersion(let id, _): workoutID = id; isFinish = true
         case .discard(let id): workoutID = id; isFinish = false
         default: return nil
         }
@@ -164,14 +173,16 @@ extension WatchWorkoutState {
         var timerID = active.restTimerID
         var durationSeconds = active.restDurationSeconds
         switch action {
-        case .completeSet(let setID, let weight, let reps, let completedAt, let restTimerID):
+        case .completeSet(let setID, let weight, let reps, let completedAt, let restTimerID, let valuesEdited):
             guard completedAt.timeIntervalSinceReferenceDate.isFinite, weight.isFinite, weight >= 0, reps > 0,
                   let index = exercises.firstIndex(where: { $0.sets.contains { $0.id == setID && !$0.isCompleted } }) else { return self }
             let exercise = exercises[index]
+            let selected = exercise.sets.first { $0.id == setID }!
+            let valuesChanged = valuesEdited ?? (selected.weight != weight || selected.reps != reps)
             exercises[index] = .init(id: exercise.id, name: exercise.name, supersetID: exercise.supersetID,
                                     sets: exercise.sets.map { set in
                 guard !set.isCompleted else { return set }
-                return .init(id: set.id, weight: weight, reps: reps, targetWeight: set.targetWeight,
+                return .init(id: set.id, weight: valuesChanged ? weight : set.weight, reps: valuesChanged ? reps : set.reps, targetWeight: set.targetWeight,
                              targetReps: set.targetReps, isCompleted: set.id == setID)
             }, restSeconds: exercise.restSeconds)
             let duration = exercise.restSeconds ?? active.restSeconds
@@ -218,7 +229,7 @@ extension WatchWorkoutState {
         return .init(templates: templates,
                      active: .init(id: active.id, name: active.name, startedAt: active.startedAt,
                                    restSeconds: active.restSeconds, restEndsAt: endsAt, restTimerID: timerID,
-                                   exercises: exercises, restDurationSeconds: durationSeconds), unitRaw: unitRaw, revision: revision,
+                                   exercises: exercises, restDurationSeconds: durationSeconds, hasTemplateChanges: active.hasTemplateChanges, canSaveTemplateVersion: active.canSaveTemplateVersion, hasTemplatePrescriptionChanges: active.hasTemplatePrescriptionChanges, templateVersionReview: active.templateVersionReview), unitRaw: unitRaw, revision: revision,
                      processedThroughOperationID: processedThroughOperationID, lastTerminalResult: lastTerminalResult,
                      phoneSessionID: phoneSessionID, publicationSequence: publicationSequence,
                      recoveryProbeID: recoveryProbeID)
@@ -239,6 +250,31 @@ struct WatchWorkoutReconciler: Codable {
     private(set) var transferRecoveryProbeID: UUID?
 
     var state: WatchWorkoutState { baseState.applyingPending(pending.map(\.action)) }
+    /// A version decision needs a phone snapshot once pending edits change the
+    /// plan or make an already changed plan eligible by completing its first set.
+    var finishRequiresSync: Bool {
+        guard let base = baseState.active, base.hasTemplateChanges != nil, base.canSaveTemplateVersion != false else { return false }
+        var projected = baseState
+        for request in pending {
+            switch request.action {
+            case .completeSet(let id, let weight, let reps, _, _, let valuesEdited):
+                if let selected = projected.active?.exercises.flatMap(\.sets).first(where: { $0.id == id }),
+                   !selected.isCompleted,
+                   ((valuesEdited ?? (selected.weight != weight || selected.reps != reps)) ||
+                    base.hasTemplatePrescriptionChanges == true || base.hasTemplateChanges == true) {
+                    return true
+                }
+            case .uncompleteSet:
+                if base.hasTemplatePrescriptionChanges == true || base.hasTemplateChanges == true { return true }
+            case .startTemplate, .startEmpty:
+                return true
+            default: break
+            }
+            projected = projected.applyingOptimistically(request.action)
+        }
+        return false
+    }
+
     var terminalWorkoutID: UUID? {
         pendingTerminal.flatMap { WatchTerminalResult(request: $0, succeeded: false)?.workoutID }
     }

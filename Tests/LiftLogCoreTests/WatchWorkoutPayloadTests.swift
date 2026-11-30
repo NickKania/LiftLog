@@ -76,7 +76,7 @@ final class WatchWorkoutPayloadTests: XCTestCase {
         }
         let actions: [WatchAction] = [.startTemplate(id: UUID()), .startEmpty,
                                      .completeSet(setID: UUID(), weight: 52.5, reps: 7, completedAt: Date(), restTimerID: UUID()), .uncompleteSet(setID: UUID()),
-                                     .skipRest(workoutID: UUID(), restTimerID: UUID()), .extendRest(workoutID: UUID(), restTimerID: UUID(), seconds: 30, requestedAt: Date(), resultingRestTimerID: UUID()), .finish(workoutID: UUID()), .discard(workoutID: UUID())]
+                                     .skipRest(workoutID: UUID(), restTimerID: UUID()), .extendRest(workoutID: UUID(), restTimerID: UUID(), seconds: 30, requestedAt: Date(), resultingRestTimerID: UUID()), .finish(workoutID: UUID()), .finishIfUnchanged(workoutID: UUID()), .finishWithTemplateVersion(workoutID: UUID(), reviewedPrescription: Data([1, 2, 3])), .discard(workoutID: UUID())]
         for action in actions {
             let request = WatchActionRequest(operationID: UUID(), action: action)
             XCTAssertEqual(try WatchWorkoutTransport.decodeRequest(from: WatchWorkoutTransport.encode(request: request)), request)
@@ -92,11 +92,13 @@ final class WatchWorkoutPayloadTests: XCTestCase {
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
         var workout = try XCTUnwrap(json["active"] as? [String: Any])
         workout.removeValue(forKey: "restDurationSeconds")
+        workout.removeValue(forKey: "hasTemplateChanges")
         var exercises = try XCTUnwrap(workout["exercises"] as? [[String: Any]])
         exercises[0].removeValue(forKey: "restSeconds")
         workout["exercises"] = exercises
         json["active"] = workout
         let decoded = try JSONDecoder().decode(WatchWorkoutState.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertNil(decoded.active?.hasTemplateChanges)
         XCTAssertNil(decoded.active?.restDurationSeconds)
         XCTAssertNil(decoded.active?.exercises[0].restSeconds)
         XCTAssertEqual(decoded.active?.restSeconds, 120)

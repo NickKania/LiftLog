@@ -130,25 +130,30 @@ struct TemplateSet: Codable, Equatable, Identifiable {
 }
 
 extension WorkoutTemplate {
-    /// Builds an independent prescription from performed work, never the original targets.
-    static func draft(from workout: WorkoutSession, replacing template: WorkoutTemplate? = nil, unit: WeightUnit) -> WorkoutTemplate {
+    /// Builds an independent prescription from actual values, never the original targets.
+    /// History uses completed sets; finish reviews can also include the remaining plan.
+    static func draft(from workout: WorkoutSession, replacing template: WorkoutTemplate? = nil, unit: WeightUnit, includingIncompleteSets: Bool = false) -> WorkoutTemplate {
         var draft = template ?? WorkoutTemplate(name: workout.name)
         let factor = workout.unit == unit ? 1 : (unit == .kg ? 0.45359237 : 1 / 0.45359237)
+        let sourceEntries = template?.versions.first { $0.id == workout.templateVersionID }?.exercises ?? template?.exercises
         var usedIDs: Set<UUID> = []
         draft.exercises = workout.exercises.compactMap { entry in
-            let completed = entry.sets.filter(\.isCompleted)
-            guard !completed.isEmpty else { return nil }
+            let sets = includingIncompleteSets ? entry.sets : entry.sets.filter(\.isCompleted)
+            guard !sets.isEmpty else { return nil }
             // Only explicit source links can identify repeated movements safely.
-            let previous = template?.exercises.first {
+            let previous = sourceEntries?.first {
                 workout.templateID == template?.id && $0.id == entry.templateExerciseID &&
                 $0.exercise.id == entry.exercise.id && !usedIDs.contains($0.id)
             }
             let id = previous?.id ?? UUID()
             usedIDs.insert(id)
+            let sourceSetCounts = Dictionary(grouping: sets.compactMap(\.templateSetID), by: { $0 }).mapValues(\.count)
             return TemplateExercise(id: id, exercise: entry.exercise,
-                sets: completed.enumerated().map { index, set in
-                    TemplateSet(id: previous.flatMap { index < $0.sets.count ? $0.sets[index].id : nil } ?? UUID(),
-                                weight: set.weight * factor, targetReps: set.reps)
+                sets: sets.map { set in
+                    let sourceID = set.templateSetID.flatMap { sourceID in
+                        sourceSetCounts[sourceID] == 1 && previous?.sets.contains(where: { $0.id == sourceID }) == true ? sourceID : nil
+                    }
+                    return TemplateSet(id: sourceID ?? UUID(), weight: set.weight * factor, targetReps: set.reps)
                 }, supersetID: entry.supersetID, restSeconds: entry.restSeconds)
         }
         SupersetGrouping.normalize(&draft.exercises)

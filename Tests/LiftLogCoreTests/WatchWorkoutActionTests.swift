@@ -25,6 +25,138 @@ final class WatchWorkoutActionTests: XCTestCase {
     }
 
     @MainActor
+    func testExplicitWatchEditPropagatesWhenPhoneAlreadyMatchesSelectedSet() throws {
+        let store = WorkoutStore(fileURL: try file())
+        var workout = try start(store)
+        let selected = workout.exercises[0].sets[0]
+        let edit = WatchAction.completeSet(setID: selected.id, weight: 65, reps: 8,
+                                           completedAt: Date(), restTimerID: UUID(), valuesEdited: true)
+        for (index, weight) in [65.0, 60, 65].enumerated() {
+            workout.exercises[0].sets[index].weight = weight
+        }
+        XCTAssertTrue(store.updateActiveWorkout(workout))
+        let mirror = store.watchWorkoutState.applyingOptimistically(edit)
+        XCTAssertTrue(store.applyWatchAction(edit))
+        XCTAssertEqual(store.activeWorkout?.exercises[0].sets.map(\.weight), [65, 65, 65])
+        XCTAssertEqual(mirror.active?.exercises, store.watchWorkoutState.active?.exercises)
+    }
+
+    @MainActor
+    func testOfflineDonePreservesNewerPhoneEditsAndRequiresVersionChoice() throws {
+        let store = WorkoutStore(fileURL: try file())
+        var workout = try start(store)
+        let selected = workout.exercises[0].sets[0]
+        let done = WatchAction.completeSet(setID: selected.id, weight: selected.weight, reps: selected.reps,
+                                           completedAt: Date(), restTimerID: UUID(), valuesEdited: false)
+        workout.exercises[0].updateSetValues(weight: 65, reps: 8)
+        XCTAssertTrue(store.updateActiveWorkout(workout))
+        let mirror = store.watchWorkoutState.applyingOptimistically(done)
+        XCTAssertTrue(store.applyWatchAction(done))
+        XCTAssertEqual(mirror.active?.exercises, store.watchWorkoutState.active?.exercises)
+        XCTAssertEqual(store.activeWorkout?.exercises[0].sets.map(\.weight), [65, 65, 65])
+        XCTAssertFalse(store.applyWatchAction(.finishIfUnchanged(workoutID: workout.id)))
+        XCTAssertNotNil(store.workoutTemplateFinishProposal(for: workout.id))
+    }
+
+    @MainActor
+    func testUneditedCompletionPreservesDifferentSetPrescriptionsAndMatchesMirror() throws {
+        let store = WorkoutStore(fileURL: try file())
+        var template = store.templates[0]
+        template.exercises[0].sets = [TemplateSet(weight: 50, targetReps: 8), TemplateSet(weight: 60, targetReps: 6),
+                                     TemplateSet(weight: 70, targetReps: 4)]
+        XCTAssertTrue(store.saveTemplate(template))
+        XCTAssertTrue(store.startWorkout(template: template))
+        let before = try XCTUnwrap(store.activeWorkout)
+        let action = WatchAction.completeSet(setID: before.exercises[0].sets[0].id, weight: 50, reps: 8,
+                                             completedAt: Date(), restTimerID: UUID())
+        let mirror = store.watchWorkoutState.applyingOptimistically(action)
+        XCTAssertTrue(store.applyWatchAction(action))
+        XCTAssertEqual(store.activeWorkout?.exercises[0].sets.map(\.weight), [50, 60, 70])
+        XCTAssertEqual(store.activeWorkout?.exercises[0].sets.map(\.reps), [8, 6, 4])
+        XCTAssertEqual(mirror.active, store.watchWorkoutState.active)
+        XCTAssertNil(store.workoutTemplateFinishProposal(for: before.id))
+    }
+
+    @MainActor
+    func testReviewedVersionRejectsChangedActualsAndSourceTemplate() throws {
+        let store = WorkoutStore(fileURL: try file())
+        let workout = try start(store)
+        XCTAssertTrue(store.applyWatchAction(.completeSet(setID: workout.exercises[0].sets[0].id, weight: 65, reps: 9,
+                                                         completedAt: Date(), restTimerID: UUID())))
+        let originalReview = try XCTUnwrap(store.watchTemplateVersionReview(for: workout.id))
+        XCTAssertEqual(originalReview.count, 32)
+        var edited = try XCTUnwrap(store.activeWorkout)
+        edited.exercises[0].sets[1].weight += 1
+        XCTAssertTrue(store.updateActiveWorkout(edited))
+        XCTAssertFalse(store.applyWatchAction(.finishWithTemplateVersion(workoutID: workout.id, reviewedPrescription: originalReview)))
+        let actualReview = try XCTUnwrap(store.watchTemplateVersionReview(for: workout.id))
+        var template = try XCTUnwrap(store.templates.first { $0.id == workout.templateID })
+        template.exercises[0].sets[0].weight += 5
+        XCTAssertTrue(store.saveTemplate(template))
+        XCTAssertFalse(store.applyWatchAction(.finishWithTemplateVersion(workoutID: workout.id, reviewedPrescription: actualReview)))
+        XCTAssertNotNil(store.activeWorkout)
+        XCTAssertTrue(store.history.isEmpty)
+    }
+
+    @MainActor
+    func testFinishVersionChoicePersistsAtomicallyAndRejectsStaleReview() throws {
+        let url = try file()
+        var store = WorkoutStore(fileURL: url)
+        let original = try start(store)
+        let versionID = original.templateVersionID
+        let action = WatchAction.completeSet(setID: original.exercises[0].sets[0].id, weight: 65, reps: 9,
+                                             completedAt: Date(), restTimerID: UUID())
+        XCTAssertTrue(store.applyWatchAction(action))
+        XCTAssertEqual(store.watchWorkoutState.active?.hasTemplateChanges, true)
+        let reviewedPrescription = try XCTUnwrap(store.watchTemplateVersionReview(for: original.id))
+        let choice = WatchAction.finishWithTemplateVersion(workoutID: original.id,
+                                                          reviewedPrescription: reviewedPrescription)
+        XCTAssertTrue(store.applyWatchAction(.skipRest(workoutID: original.id, restTimerID: try XCTUnwrap(store.activeWorkout?.restTimer?.id))))
+        XCTAssertEqual(store.watchTemplateVersionReview(for: original.id), reviewedPrescription)
+        let reloadedBeforeFinish = WorkoutStore(fileURL: url)
+        XCTAssertEqual(reloadedBeforeFinish.watchTemplateVersionReview(for: original.id), reviewedPrescription)
+        XCTAssertTrue(reloadedBeforeFinish.applyWatchAction(choice))
+        store = reloadedBeforeFinish
+        let template = try XCTUnwrap(store.templates.first { $0.id == original.templateID })
+        XCTAssertEqual(template.currentVersion?.number, 2)
+        XCTAssertEqual(template.exercises[0].sets[0].weight, 65)
+        XCTAssertEqual(store.history[0].templateVersionID, versionID)
+        XCTAssertEqual(store.history[0].exercises[0].sets.count, 1)
+        let reloaded = WorkoutStore(fileURL: url)
+        XCTAssertEqual(reloaded.history, store.history)
+        XCTAssertEqual(reloaded.templates, store.templates)
+    }
+
+    @MainActor
+    func testFinishIfUnchangedAllowsQueuedCompletionsWithoutPrescriptionEdits() throws {
+        let store = WorkoutStore(fileURL: try file())
+        let original = try start(store)
+        let templates = store.templates
+        XCTAssertTrue(store.applyWatchAction(.completeSet(setID: original.exercises[0].sets[0].id, weight: 50, reps: 8,
+                                                         completedAt: Date(), restTimerID: UUID())))
+        XCTAssertEqual(store.watchWorkoutState.active?.hasTemplateChanges, false)
+        XCTAssertTrue(store.applyWatchAction(.finishIfUnchanged(workoutID: original.id)))
+        XCTAssertNil(store.activeWorkout)
+        XCTAssertEqual(store.templates, templates)
+        XCTAssertEqual(store.history.count, 1)
+    }
+
+    @MainActor
+    func testOfflineLegacyFinishRemainsHistoryOnlyAfterQueuedEdits() throws {
+        let store = WorkoutStore(fileURL: try file())
+        let original = try start(store)
+        let templates = store.templates
+        XCTAssertTrue(store.applyWatchAction(.completeSet(setID: original.exercises[0].sets[0].id, weight: 65, reps: 9,
+                                                         completedAt: Date(), restTimerID: UUID())))
+        XCTAssertFalse(store.applyWatchAction(.finishIfUnchanged(workoutID: original.id)))
+        XCTAssertNotNil(store.activeWorkout)
+        XCTAssertTrue(store.applyWatchAction(.finish(workoutID: original.id)))
+        XCTAssertNil(store.activeWorkout)
+        XCTAssertEqual(store.templates, templates)
+        XCTAssertEqual(store.history[0].exercises[0].sets[0].weight, 65)
+    }
+
+    @MainActor
     func testWatchCompletionPreservesExerciseRestOverridesAndTimerIdentity() async throws {
         for (sessionDuration, override) in [(120, 45 as Int?), (120, 0), (120, nil), (0, 45)] {
             let url = try file()

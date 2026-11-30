@@ -12,6 +12,7 @@ final class WatchSessionClient: NSObject, WCSessionDelegate {
     private(set) var isConnected = false
     private(set) var hasReceivedContext = false
     private(set) var hasPendingActions = false
+    private(set) var finishRequiresSync = false
     private(set) var terminalWorkoutID: UUID?
     private(set) var savedConfirmed = false
     var showSaved = false {
@@ -86,11 +87,11 @@ final class WatchSessionClient: NSObject, WCSessionDelegate {
     }
 
     @discardableResult
-    func completeSet(setID: UUID, weight: Double, reps: Int) -> Bool {
+    func completeSet(setID: UUID, weight: Double, reps: Int, valuesEdited: Bool) -> Bool {
         let completedAt = Date()
         let restTimerID = UUID()
         return send(.completeSet(setID: setID, weight: weight, reps: reps,
-                                 completedAt: completedAt, restTimerID: restTimerID))
+                                 completedAt: completedAt, restTimerID: restTimerID, valuesEdited: valuesEdited))
     }
 
     @discardableResult
@@ -173,6 +174,7 @@ final class WatchSessionClient: NSObject, WCSessionDelegate {
     private func publishProjection() {
         // Never expose the raw base between receipt retirement and pending replay.
         state = reconciler.state
+        finishRequiresSync = reconciler.finishRequiresSync
         terminalWorkoutID = reconciler.terminalWorkoutID
         savedConfirmed = reconciler.savedConfirmed
         showSaved = reconciler.showSaved
@@ -287,7 +289,7 @@ final class WatchSessionClient: NSObject, WCSessionDelegate {
         switch request.action {
         case .startEmpty, .startTemplate:
             incoming.active = WatchPreviewFixture.workoutState(resting: false).active
-        case .finish, .discard:
+        case .finish, .finishIfUnchanged, .finishWithTemplateVersion, .discard:
             incoming.active = nil
         default: break
         }

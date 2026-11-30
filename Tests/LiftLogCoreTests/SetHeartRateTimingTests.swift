@@ -185,7 +185,7 @@ final class SetHeartRateTimingTests: XCTestCase {
         snapshot.activeWorkout?.exercises[0].sets[0].completedAt = time(25)
         snapshot.activeWorkout?.exercises[0].sets[0].isCompleted = true
         try WorkoutDatabase(url: url).save(snapshot)
-        XCTAssertEqual(try SQLiteConnection(url: url, readOnly: true).rows("PRAGMA user_version").first?.integer("user_version"), 11)
+        XCTAssertEqual(try SQLiteConnection(url: url, readOnly: true).rows("PRAGMA user_version").first?.integer("user_version"), 12)
         XCTAssertEqual(try WorkoutDatabase(url: url).load().activeWorkout, snapshot.activeWorkout)
 
         let cloud = url.deletingLastPathComponent().appendingPathComponent("Cloud")

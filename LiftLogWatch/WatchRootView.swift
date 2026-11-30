@@ -106,7 +106,7 @@ private struct WatchActiveView: View {
         .onChange(of: workout.restTimerID, initial: true) { _, timerID in
             page = timerID == nil ? .now : .rest
             #if DEBUG
-            if ["controls", "finish", "discard"].contains(WatchPreviewFixture.screen) { page = .controls }
+            if ["controls", "finish", "finish-version", "discard"].contains(WatchPreviewFixture.screen) { page = .controls }
             #endif
         }
         .task(id: RestDeadline(id: workout.restTimerID, endsAt: workout.restEndsAt, isActive: scenePhase == .active)) {

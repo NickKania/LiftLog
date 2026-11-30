@@ -162,6 +162,28 @@ final class SiriWorkoutActionsTests: XCTestCase {
     }
 
     @MainActor
+    func testFinishWithReviewedVersionAndStaleProposal() throws {
+        let url = try file()
+        let (store, original) = try seeded(url)
+        var edited = original
+        edited.exercises[0].sets[0].weight += 10
+        edited.exercises[0].sets[0].isCompleted = true
+        XCTAssertTrue(store.updateActiveWorkout(edited))
+        let proposal = try XCTUnwrap(store.workoutTemplateFinishProposal(for: original.id))
+        edited.exercises[0].sets[0].reps += 1
+        XCTAssertTrue(store.updateActiveWorkout(edited))
+        XCTAssertThrowsError(try SiriWorkoutActions.finish(store: store, expectedWorkoutID: original.id,
+                                                          savingTemplateVersion: proposal))
+        XCTAssertNotNil(store.activeWorkout)
+        XCTAssertTrue(store.history.isEmpty)
+        let current = try XCTUnwrap(store.workoutTemplateFinishProposal(for: original.id))
+        _ = try SiriWorkoutActions.finish(store: store, expectedWorkoutID: original.id, savingTemplateVersion: current)
+        XCTAssertEqual(store.templates.first { $0.id == original.templateID }?.currentVersion?.number, 2)
+        XCTAssertEqual(store.history[0].templateVersionID, original.templateVersionID)
+        XCTAssertEqual(WorkoutStore(fileURL: url).templates, store.templates)
+    }
+
+    @MainActor
     func testFinishRejectsEmptyThenPersistsOnlyCompletedSets() throws {
         let url = try file()
         let (store, original) = try seeded(url)
