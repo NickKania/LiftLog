@@ -504,7 +504,7 @@ final class WorkoutSummaryStoreTests: XCTestCase {
         XCTAssertFalse(try db.rows("PRAGMA table_info(records)").contains { try $0.text("name") == "summary" })
         try db.execute("DROP TRIGGER reject_summary")
         XCTAssertTrue(store.saveWorkoutSummary("Migrated coaching", for: workout))
-        XCTAssertEqual(try db.rows("PRAGMA user_version").first?.integer("user_version"), 11)
+        XCTAssertEqual(try db.rows("PRAGMA user_version").first?.integer("user_version"), 12)
         XCTAssertEqual(WorkoutStore(fileURL: url).history.first?.summary, "Migrated coaching")
         let legacy = try JSONEncoder().encode(workout)
         XCTAssertNil(try JSONDecoder().decode(WorkoutSession.self, from: legacy).summary)

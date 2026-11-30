@@ -2,6 +2,60 @@ import XCTest
 
 /// User-facing validation, exercise discovery, destructive actions, and preferences.
 final class WorkflowUITests: XCTestCase {
+    @MainActor
+    func testFinishOffersVersionOnlyForChangedTemplateAndCanKeepTrainingOrSaveWorkoutOnly() {
+        let app = launchFreshApp()
+        defer { app.terminate() }
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "startTemplate-")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["completeSet-1"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["completeSet-1"].firstMatch.tap()
+        app.buttons["finishWorkoutButton"].tap()
+        XCTAssertTrue(app.buttons["confirmFinishWorkoutButton"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["finishWorkoutWithTemplateVersionButton"].exists,
+                       "Incomplete sets alone must not count as a template change")
+        app.buttons["Keep Training"].tap()
+        app.buttons["completeSet-1"].firstMatch.tap()
+        replaceText(in: app.textFields["setWeight-1"].firstMatch, with: "135", app: app)
+        app.buttons["completeSet-1"].firstMatch.tap()
+        app.buttons["finishWorkoutButton"].tap()
+        XCTAssertTrue(app.buttons["finishWorkoutWithTemplateVersionButton"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Keep Training"].tap()
+        XCTAssertEqual(app.buttons["completeSet-1"].firstMatch.label, "Mark set 1 incomplete")
+        app.buttons["finishWorkoutButton"].tap()
+        app.buttons["confirmFinishWorkoutButton"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["closeWorkoutSummaryButton"].waitForExistence(timeout: 5))
+        app.buttons["closeWorkoutSummaryButton"].tap()
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "currentTemplateVersion-")).firstMatch.label, "Version 1 · Default")
+    }
+
+    @MainActor
+    func testFinishSavesNewTemplateVersionAndRelaunchPreservesTargets() {
+        let app = launchFreshApp()
+        defer { app.terminate() }
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "startTemplate-")).firstMatch.tap()
+        XCTAssertTrue(app.textFields["setWeight-1"].firstMatch.waitForExistence(timeout: 5))
+        replaceText(in: app.textFields["setWeight-1"].firstMatch, with: "135", app: app)
+        app.buttons["completeSet-1"].firstMatch.tap()
+        app.buttons["finishWorkoutButton"].tap()
+        let saveVersion = app.buttons["finishWorkoutWithTemplateVersionButton"].firstMatch
+        XCTAssertTrue(saveVersion.waitForExistence(timeout: 5))
+        saveVersion.tap()
+        XCTAssertTrue(app.buttons["closeWorkoutSummaryButton"].waitForExistence(timeout: 5))
+        app.buttons["closeWorkoutSummaryButton"].tap()
+        app.terminate()
+        app.launchArguments = ["--ui-testing"]
+        app.launch()
+        let version = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "currentTemplateVersion-")).firstMatch
+        XCTAssertTrue(version.waitForExistence(timeout: 10))
+        XCTAssertEqual(version.label, "Version 2 · Default")
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "startTemplate-")).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["setTargetWeight-1"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["setTargetWeight-1"].firstMatch.label, "Target: 135 lb")
+        revealWorkoutControl(app.staticTexts["setTargetWeight-2"].firstMatch, in: app)
+        XCTAssertEqual(app.staticTexts["setTargetWeight-2"].firstMatch.label, "Target: 135 lb",
+                       "Remaining sets also carry the workout's intended template change")
+    }
+
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
@@ -190,6 +244,9 @@ final class WorkflowUITests: XCTestCase {
         app.buttons["closeWorkoutSummaryButton"].tap()
         app.tabBars.buttons["History"].tap()
         app.buttons["historyWorkout-Upper Body"].tap()
+        for _ in 0..<5 where !app.staticTexts["historySetPlan-1"].exists {
+            app.collectionViews.firstMatch.swipeUp()
+        }
         XCTAssertTrue(app.staticTexts["historySetPlan-1"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["historySetPlan-1"].label, "Planned: 0 lb × 8")
         XCTAssertTrue(app.staticTexts["135 lb × 7"].exists)

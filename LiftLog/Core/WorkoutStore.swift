@@ -220,7 +220,7 @@ final class WorkoutStore {
                 unit: unit,
                 exercises: source?.exercises.map { item in
                     WorkoutExercise(exercise: item.exercise, sets: item.sets.map {
-                        WorkoutSet(weight: $0.weight, reps: $0.targetReps, targetReps: $0.targetReps, targetWeight: $0.weight)
+                        WorkoutSet(weight: $0.weight, reps: $0.targetReps, targetReps: $0.targetReps, targetWeight: $0.weight, templateSetID: $0.id)
                     }, supersetID: item.supersetID, templateExerciseID: item.id, restSeconds: item.restSeconds)
                 } ?? [],
                 restSeconds: source?.restSeconds ?? 120
@@ -312,6 +312,7 @@ final class WorkoutStore {
                 for setIndex in updated.exercises[exerciseIndex].sets.indices {
                     var set = updated.exercises[exerciseIndex].sets[setIndex]
                     let previous = original?.sets.first { $0.id == set.id }
+                    set.templateSetID = original?.exercise.id == updated.exercises[exerciseIndex].exercise.id ? previous?.templateSetID : nil
                     if let previous {
                         if previous.isCompleted {
                             set.startedAt = set.isCompleted ? previous.startedAt : nil
@@ -352,6 +353,7 @@ final class WorkoutStore {
                     for setIndex in updated.exercises[exerciseIndex].sets.indices {
                         updated.exercises[exerciseIndex].sets[setIndex].targetReps = nil
                         updated.exercises[exerciseIndex].sets[setIndex].targetWeight = nil
+                        updated.exercises[exerciseIndex].sets[setIndex].templateSetID = nil
                     }
                     continue
                 }
@@ -506,10 +508,28 @@ final class WorkoutStore {
         } catch { return fail(error) }
     }
 
+    /// A confirmation that offered no version choice is valid only while the plan still matches.
     @discardableResult
-    func finishWorkout(now: Date = Date()) -> Bool {
+    func finishWorkoutIfNoVersionOffered(workoutID: UUID, now: Date = Date()) -> Bool {
+        guard activeWorkout?.id == workoutID else {
+            return fail(StoreError.invalid("This workout is no longer active."))
+        }
+        guard workoutTemplateFinishProposal(for: workoutID) == nil else {
+            return fail(StoreError.invalid("Your workout plan changed. Tap Finish again to choose whether to save a new template version."))
+        }
+        return finishWorkout(now: now)
+    }
+
+    @discardableResult
+    func finishWorkout(now: Date = Date(), savingTemplateVersion proposal: WorkoutTemplateFinishProposal? = nil) -> Bool {
         guard var workout = activeWorkout else {
             return fail(StoreError.invalid("There is no active workout to finish."))
+        }
+        if let proposal {
+            guard proposal.workout == workout, proposal.unit == unit,
+                  templates.first(where: { $0.id == proposal.template.id }) == proposal.template else {
+                return fail(StoreError.invalid("This workout or template changed after you opened the finish review. Review it again before saving a version."))
+            }
         }
         workout.exercises = workout.exercises.compactMap { item in
             var completed = item
@@ -528,6 +548,16 @@ final class WorkoutStore {
             .flatMap { [$0.startedAt, $0.completedAt].compactMap { $0 } }.max()
         workout.finishedAt = max(now, workout.startedAt, latestSetTimestamp ?? workout.startedAt)
         var next = snapshot
+        if let proposal {
+            guard let index = next.templates.firstIndex(where: { $0.id == proposal.template.id }) else {
+                return fail(StoreError.invalid("This template is no longer available."))
+            }
+            let draft = proposal.draft
+            next.templates[index].exercises = draft.exercises
+            next.templates[index].restSeconds = draft.restSeconds
+            next.templates[index].versions.append(WorkoutTemplateVersion(number: proposal.nextVersionNumber,
+                name: proposal.template.name, exercises: draft.exercises, unit: unit, restSeconds: draft.restSeconds))
+        }
         next.history.insert(workout, at: 0)
         next.activeWorkout = nil
         return commit(next)

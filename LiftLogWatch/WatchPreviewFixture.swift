@@ -35,7 +35,9 @@ enum WatchPreviewFixture {
                      active: .init(id: UUID(), name: "Push Day", startedAt: now.addingTimeInterval(-24 * 60 - 18),
                                    restSeconds: 120, restEndsAt: resting ? now.addingTimeInterval(screen == "rest-done" ? -1 : 32) : nil,
                                    restTimerID: resting ? UUID() : nil, exercises: screen == "empty" ? [] : exercises,
-                                   restDurationSeconds: resting ? 45 : nil), unitRaw: "lb", revision: 5)
+                                   restDurationSeconds: resting ? 45 : nil, hasTemplateChanges: screen == "finish-version", canSaveTemplateVersion: true,
+                                   hasTemplatePrescriptionChanges: screen == "finish-version",
+                                   templateVersionReview: screen == "finish-version" ? Data(repeating: 7, count: 32) : nil), unitRaw: "lb", revision: 5)
     }
 
     private static func exercise(_ name: String, count: Int, weight: Double, reps: Int, completed: Set<Int>, restSeconds: Int? = nil) -> WatchExerciseState {

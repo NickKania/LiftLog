@@ -13,6 +13,8 @@ struct ActiveWorkoutView: View {
     @State private var supersetEditor: SupersetEditorContext?
     @State private var swapContext: WorkoutExerciseSwapContext?
     @State private var confirmingFinish = false
+    @State private var finishTemplateProposal: WorkoutTemplateFinishProposal?
+    @State private var finishWorkoutID: UUID?
     @State private var confirmingDiscard = false
     @State private var invalidSets: Set<UUID> = []
 
@@ -36,7 +38,12 @@ struct ActiveWorkoutView: View {
                     .accessibilityIdentifier("minimizeWorkoutButton")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Finish") { hideKeyboard(); confirmingFinish = true }
+                Button("Finish") {
+                    hideKeyboard()
+                    finishWorkoutID = store.activeWorkout?.id
+                    finishTemplateProposal = store.activeWorkout.flatMap { store.workoutTemplateFinishProposal(for: $0.id) }
+                    confirmingFinish = true
+                }
                     .bold()
                     .disabled(!canFinish)
                     .accessibilityIdentifier("finishWorkoutButton")
@@ -78,14 +85,21 @@ struct ActiveWorkoutView: View {
         .alert("Finish workout?", isPresented: $confirmingFinish) {
             Button("Keep Training", role: .cancel) { }
             Button("Save Workout") {
-                if let workoutID = store.activeWorkout?.id, store.finishWorkout() {
-                    onFinished(workoutID)
-                    dismiss()
-                }
+                finishWorkout()
             }
             .accessibilityIdentifier("confirmFinishWorkoutButton")
+            if let proposal = finishTemplateProposal {
+                Button("Save Workout & New Version") {
+                    finishWorkout(savingTemplateVersion: proposal)
+                }
+                .accessibilityIdentifier("finishWorkoutWithTemplateVersionButton")
+            }
         } message: {
-            Text("Only completed sets will be saved to your history. Incomplete sets will be excluded.")
+            if let proposal = finishTemplateProposal {
+                Text("Your workout differs from its template. Save all edited sets as version \(proposal.nextVersionNumber) of \(proposal.templateName) for future workouts? Only completed sets will be saved to history.")
+            } else {
+                Text("Only completed sets will be saved to your history. Incomplete sets will be excluded.")
+            }
         }
         .confirmationDialog("Discard workout?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
             Button("Discard Workout", role: .destructive) {
@@ -96,6 +110,17 @@ struct ActiveWorkoutView: View {
 
     private var canFinish: Bool {
         invalidSets.isEmpty && (store.activeWorkout?.exercises.contains { $0.sets.contains(where: \.isCompleted) } ?? false)
+    }
+
+    private func finishWorkout(savingTemplateVersion proposal: WorkoutTemplateFinishProposal? = nil) {
+        guard let workoutID = finishWorkoutID, store.activeWorkout?.id == workoutID else { return }
+        let saved = finishTemplateProposal == nil
+            ? store.finishWorkoutIfNoVersionOffered(workoutID: workoutID)
+            : store.finishWorkout(savingTemplateVersion: proposal)
+        if saved {
+            onFinished(workoutID)
+            dismiss()
+        }
     }
 
     private func workoutContent(_ workout: WorkoutSession) -> some View {

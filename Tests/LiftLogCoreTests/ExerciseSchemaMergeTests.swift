@@ -47,8 +47,13 @@ final class ExerciseSchemaMergeTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: url), bytes, layout)
             XCTAssertEqual(loaded.templates, original.templates, layout)
             var expectedWorkout = original.activeWorkout
-            if layout.hasPrefix("catalog"), var workout = expectedWorkout {
-                for index in workout.exercises.indices { workout.exercises[index].templateExerciseID = nil }
+            if var workout = expectedWorkout {
+                for index in workout.exercises.indices {
+                    if layout.hasPrefix("catalog") { workout.exercises[index].templateExerciseID = nil }
+                    for setIndex in workout.exercises[index].sets.indices {
+                        workout.exercises[index].sets[setIndex].templateSetID = nil
+                    }
+                }
                 expectedWorkout = workout
             }
             XCTAssertEqual(loaded.activeWorkout, expectedWorkout, layout)
@@ -64,7 +69,7 @@ final class ExerciseSchemaMergeTests: XCTestCase {
             XCTAssertEqual(saved.templates, loaded.templates, layout)
             XCTAssertEqual(saved.favoriteExerciseIDs, loaded.favoriteExerciseIDs, layout)
             XCTAssertEqual(saved.exerciseInstructionOverrides, loaded.exerciseInstructionOverrides, layout)
-            XCTAssertEqual(try SQLiteConnection(url: url).rows("PRAGMA user_version").first?.integer("user_version"), 11)
+            XCTAssertEqual(try SQLiteConnection(url: url).rows("PRAGMA user_version").first?.integer("user_version"), 12)
         }
     }
 

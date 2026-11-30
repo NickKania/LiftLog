@@ -4,7 +4,7 @@ Lift Log exposes six App Shortcuts on iOS 17 and later. No account, Health autho
 
 - “Start a workout in Lift Log” starts an empty workout.
 - “Start [template] in Lift Log” starts the latest default version of a saved template. “Start a template workout in Lift Log” asks for a template.
-- “End my workout in Lift Log” asks for confirmation and saves completed sets to history. Incomplete sets are omitted. At least one completed set is required.
+- “End my workout in Lift Log” saves completed sets to history after confirmation. If the template plan changed, Siri also asks whether to save the edited plan as a new version. Shortcuts can supply that choice with the optional Save Changes as New Version parameter. At least one completed set is required.
 - “Add an exercise in Lift Log” asks for a catalog/personal exercise. “Add [exercise] in Lift Log” is registered only for the first 20 catalog exercises returned as suggestions; direct-name recognition still requires physical-device verification. For other catalog or personal exercises, use “Add an exercise in Lift Log” and search/select through the follow-up prompt. The exercise gets one set of 10 reps at zero weight, matching the native picker; edit weight/reps in the app.
 - “Remove an exercise in Lift Log” asks for a current workout entry and confirmation. Entries with completed sets require review in the app and cannot be removed through Siri.
 - “Complete a set in Lift Log” asks for an incomplete set. It uses the currently entered weight and reps (initially prefilled targets for template workouts) and follows normal rest-timer behavior.

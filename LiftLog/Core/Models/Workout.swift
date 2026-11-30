@@ -101,6 +101,8 @@ struct WorkoutSet: Codable, Equatable, Identifiable {
     var reps: Int
     var targetReps: Int?
     var targetWeight: Double?
+    /// Immutable source set identity; absent in legacy and session-only sets.
+    var templateSetID: UUID?
     var isCompleted: Bool
 
     var startedAt: Date?
@@ -108,13 +110,14 @@ struct WorkoutSet: Codable, Equatable, Identifiable {
     var isMarkedForHeartRate: Bool
 
     init(id: UUID = UUID(), weight: Double = 0, reps: Int = 8, targetReps: Int? = nil,
-         targetWeight: Double? = nil, isCompleted: Bool = false, startedAt: Date? = nil,
+         targetWeight: Double? = nil, templateSetID: UUID? = nil, isCompleted: Bool = false, startedAt: Date? = nil,
          completedAt: Date? = nil, isMarkedForHeartRate: Bool = false) {
         self.id = id
         self.weight = weight
         self.reps = reps
         self.targetReps = targetReps
         self.targetWeight = targetWeight
+        self.templateSetID = templateSetID
         self.isCompleted = isCompleted
         self.startedAt = startedAt
         self.completedAt = completedAt
@@ -128,6 +131,7 @@ struct WorkoutSet: Codable, Equatable, Identifiable {
         reps = try values.decode(Int.self, forKey: .reps)
         targetReps = try values.decodeIfPresent(Int.self, forKey: .targetReps)
         targetWeight = try values.decodeIfPresent(Double.self, forKey: .targetWeight)
+        templateSetID = try values.decodeIfPresent(UUID.self, forKey: .templateSetID)
         isCompleted = try values.decode(Bool.self, forKey: .isCompleted)
         startedAt = try values.decodeIfPresent(Date.self, forKey: .startedAt)
         completedAt = try values.decodeIfPresent(Date.self, forKey: .completedAt)

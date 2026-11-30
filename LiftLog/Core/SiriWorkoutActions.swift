@@ -26,12 +26,13 @@ enum SiriWorkoutActions {
         return "Started \(store.activeWorkout?.name ?? "Workout")."
     }
 
-    static func finish(store: WorkoutStore, expectedWorkoutID: UUID) throws -> String {
+    static func finish(store: WorkoutStore, expectedWorkoutID: UUID,
+                       savingTemplateVersion proposal: WorkoutTemplateFinishProposal? = nil) throws -> String {
         let workout = try active(store: store, expectedWorkoutID: expectedWorkoutID)
         guard workout.exercises.contains(where: { $0.sets.contains(where: \.isCompleted) }) else {
             throw ActionError(message: "Complete at least one set before finishing your workout.")
         }
-        try saved(store.finishWorkout())
+        try saved(store.finishWorkout(savingTemplateVersion: proposal))
         return "Finished \(workout.name)."
     }
 

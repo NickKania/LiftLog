@@ -29,12 +29,25 @@ struct EndWorkoutIntent: AppIntent {
     static var title: LocalizedStringResource = "End Workout"
     static var description = IntentDescription("Finish the current workout and save completed sets. Incomplete sets are omitted.")
     static var openAppWhenRun = true
+    @Parameter(title: "Save Changes as New Version") var saveAsNewVersion: Bool?
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         let store = AppWorkoutStore.shared
         guard let workout = store.activeWorkout else { throw WorkoutIntentError.noWorkout }
+        let proposal = store.workoutTemplateFinishProposal(for: workout.id)
+        var saveVersion = false
+        if let proposal {
+            if let saveAsNewVersion {
+                saveVersion = saveAsNewVersion
+            } else {
+                saveVersion = try await $saveAsNewVersion.requestValue("Save workout changes as version \(proposal.nextVersionNumber) of \(proposal.templateName)?")
+            }
+        }
         try await requestConfirmation(result: .result(dialog: "End \(workout.name) and save completed sets? Incomplete sets will be omitted."))
-        guard store.activeWorkout == workout else { throw WorkoutIntentError.workoutChanged }
-        let message = try SiriWorkoutActions.finish(store: store, expectedWorkoutID: workout.id)
+        guard store.activeWorkout == workout,
+              proposal != nil || store.workoutTemplateFinishProposal(for: workout.id) == nil else {
+            throw WorkoutIntentError.workoutChanged
+        }
+        let message = try SiriWorkoutActions.finish(store: store, expectedWorkoutID: workout.id, savingTemplateVersion: saveVersion ? proposal : nil)
         return .result(dialog: "\(message)")
     }
 }

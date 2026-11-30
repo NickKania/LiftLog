@@ -67,6 +67,7 @@ struct WorkoutDatabase {
                             WorkoutSet(id: try set.uuid("id"), weight: try set.number("weight"), reps: try set.integer("reps"),
                                        targetReps: try set.optional("target_reps", read: set.integer),
                                        targetWeight: schemaVersion >= 2 ? try set.optional("target_weight", read: set.number) : nil,
+                                       templateSetID: schemaVersion >= 12 ? try set.optional("template_set_id", read: set.uuid) : nil,
                                        isCompleted: try set.integer("completed") == 1,
                                        startedAt: schemaVersion >= 11 ? try set.optional("started_at") {
                                            Date(timeIntervalSinceReferenceDate: try set.number($0))
@@ -151,6 +152,7 @@ struct WorkoutDatabase {
                 if schemaVersion <= 8 { try migrateVersionNine(db) }
                 if schemaVersion <= 9 { try migrateVersionTen(db) }
                 if schemaVersion <= 10 { try migrateVersionEleven(db) }
+                if schemaVersion <= 11 { try migrateVersionTwelve(db) }
                 try db.execute("DELETE FROM history_recovery")
                 try db.execute("DELETE FROM records")
                 try db.execute("DELETE FROM personal_exercises")
@@ -225,7 +227,7 @@ struct WorkoutDatabase {
     private func checkFormat(_ db: SQLiteConnection) throws -> Int {
         let version = try db.rows("PRAGMA user_version").first?.integer("user_version")
         guard try db.rows("PRAGMA application_id").first?.integer("application_id") == Self.applicationID,
-              let version, (1...11).contains(version) else {
+              let version, (1...12).contains(version) else {
             throw DatabaseError(message: "This file is not a supported Lift Log database.")
         }
         return version
@@ -305,6 +307,13 @@ struct WorkoutDatabase {
         try db.execute("PRAGMA user_version = 11")
     }
 
+    private func migrateVersionTwelve(_ db: SQLiteConnection) throws {
+        if try !db.rows("PRAGMA table_info(workout_sets)").contains(where: { try $0.text("name") == "template_set_id" }) {
+            try db.execute("ALTER TABLE workout_sets ADD COLUMN template_set_id TEXT")
+        }
+        try db.execute("PRAGMA user_version = 12")
+    }
+
     private func createSchema(_ db: SQLiteConnection) throws {
         let statements = [
             "PRAGMA application_id = \(Self.applicationID)",
@@ -367,7 +376,7 @@ struct WorkoutDatabase {
             try saveEntry(db, key: key, id: entry.id, exercise: entry.exercise, position: position, supersetID: entry.supersetID, templateExerciseID: entry.templateExerciseID, notes: entry.notes, restSeconds: entry.restSeconds)
             for (position, set) in entry.sets.enumerated() {
                 try saveSet(db, key: key, entryID: entry.id, id: set.id, position: position, weight: set.weight,
-                            reps: set.reps, targetReps: set.targetReps, targetWeight: set.targetWeight, completed: set.isCompleted,
+                            reps: set.reps, targetReps: set.targetReps, targetWeight: set.targetWeight, completed: set.isCompleted, templateSetID: set.templateSetID,
                             startedAt: set.startedAt, completedAt: set.completedAt, marked: set.isMarkedForHeartRate)
             }
         }
@@ -378,11 +387,11 @@ struct WorkoutDatabase {
                        [.text(key), .text(id.uuidString), .integer(Int64(position)), .text(exercise.id.uuidString), .text(exercise.name), .text(exercise.category), .optional(supersetID?.uuidString), .optional(templateExerciseID?.uuidString), .optional(notes), .optional(restSeconds)])
     }
 
-    private func saveSet(_ db: SQLiteConnection, key: String, entryID: UUID, id: UUID, position: Int, weight: Double, reps: Int?, targetReps: Int?, targetWeight: Double?, completed: Bool,
+    private func saveSet(_ db: SQLiteConnection, key: String, entryID: UUID, id: UUID, position: Int, weight: Double, reps: Int?, targetReps: Int?, targetWeight: Double?, completed: Bool, templateSetID: UUID? = nil,
                          startedAt: Date? = nil, completedAt: Date? = nil, marked: Bool = false) throws {
-        try db.execute("INSERT INTO workout_sets (record_key, entry_id, id, position, weight, reps, target_reps, completed, target_weight, started_at, completed_at, hr_marked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        try db.execute("INSERT INTO workout_sets (record_key, entry_id, id, position, weight, reps, target_reps, completed, target_weight, started_at, completed_at, hr_marked, template_set_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        [.text(key), .text(entryID.uuidString), .text(id.uuidString), .integer(Int64(position)), .real(weight),
                         .optional(reps), .optional(targetReps), .integer(completed ? 1 : 0), targetWeight.map(SQLiteValue.real) ?? .null,
-                        .date(startedAt), .date(completedAt), .integer(marked ? 1 : 0)])
+                        .date(startedAt), .date(completedAt), .integer(marked ? 1 : 0), .optional(templateSetID?.uuidString)])
     }
 }

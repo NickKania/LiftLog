@@ -22,6 +22,50 @@ final class WatchWorkoutReconcilerTests: XCTestCase {
         request(.completeSet(setID: setID, weight: weight, reps: 8, completedAt: now, restTimerID: UUID()))
     }
 
+    func testFinishWaitsForChangedPendingPlanAndResumesFromAuthoritativeAck() throws {
+        var state = base()
+        state.active?.hasTemplateChanges = false
+        state.active?.hasTemplatePrescriptionChanges = false
+        let id = try XCTUnwrap(state.active?.exercises[0].sets[0].id)
+        var unchanged = WatchWorkoutReconciler(baseState: state)
+        unchanged.enqueue(completion(id))
+        XCTAssertFalse(unchanged.finishRequiresSync)
+        var changed = WatchWorkoutReconciler(baseState: state)
+        let request = completion(id, weight: 65)
+        changed.enqueue(request)
+        XCTAssertTrue(changed.finishRequiresSync)
+        var confirmed = state.applyingOptimistically(request.action)
+        confirmed.active?.hasTemplateChanges = true
+        confirmed.active?.hasTemplatePrescriptionChanges = true
+        confirmed.active?.templateVersionReview = Data([1, 2, 3])
+        confirmed.processedThroughOperationID = request.operationID
+        confirmed.publicationSequence += 1
+        XCTAssertTrue(changed.accept(confirmed))
+        XCTAssertFalse(changed.finishRequiresSync)
+        XCTAssertEqual(changed.state.active?.hasTemplateChanges, true)
+        XCTAssertEqual(changed.state.active?.templateVersionReview, Data([1, 2, 3]))
+    }
+
+    func testUnlinkedWorkoutCanFinishOfflineAfterChangedCompletion() throws {
+        var state = base()
+        state.active?.hasTemplateChanges = false
+        state.active?.canSaveTemplateVersion = false
+        state.active?.hasTemplatePrescriptionChanges = false
+        var ledger = WatchWorkoutReconciler(baseState: state)
+        ledger.enqueue(completion(try XCTUnwrap(state.active?.exercises[0].sets[0].id), weight: 65))
+        XCTAssertFalse(ledger.finishRequiresSync)
+    }
+
+    func testFirstPendingCompletionWaitsWhenExistingPlanChangesGainEligibility() throws {
+        var state = base()
+        state.active?.hasTemplateChanges = false
+        state.active?.hasTemplatePrescriptionChanges = true
+        let id = try XCTUnwrap(state.active?.exercises[0].sets[0].id)
+        var ledger = WatchWorkoutReconciler(baseState: state)
+        ledger.enqueue(completion(id))
+        XCTAssertTrue(ledger.finishRequiresSync)
+    }
+
     func testPostFirstAckReplaysSecondOfflineCompletionWithoutRollingBackNextSet() throws {
         let base = base()
         let sets = try XCTUnwrap(base.active?.exercises.first?.sets)

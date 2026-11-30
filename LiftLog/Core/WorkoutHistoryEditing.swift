@@ -51,7 +51,8 @@ enum WorkoutHistoryEditing {
                         throw ValidationError("The workout start and finish must include all recorded set times.")
                     }
                 }
-                guard set.isCompleted, set.targetReps == previousSet?.targetReps,
+                guard set.templateSetID == previousSet?.templateSetID,
+                      set.isCompleted, set.targetReps == previousSet?.targetReps,
                       set.targetWeight == previousSet?.targetWeight else {
                     throw ValidationError("Record completed work only. Original targets must stay unchanged, and added sets have no targets.")
                 }
