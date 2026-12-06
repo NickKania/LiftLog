@@ -68,14 +68,11 @@ struct WorkoutSummaryView: View {
             VStack(alignment: .leading, spacing: 20) {
                 if let workout {
                     workoutFacts(workout)
-                    Button("Share Workout", systemImage: "square.and.arrow.up") { showingShare = true }
-                        .liftGlassButton()
-                        .accessibilityIdentifier("shareWorkoutSummaryButton")
                 } else {
                     ContentUnavailableView("Workout unavailable", systemImage: "questionmark.folder",
                                           description: Text("This workout is no longer in your saved history."))
                 }
-                AssistantProviderPicker(compact: true)
+                AssistantProviderPicker(compact: true, fillsWidth: false)
 
                 if workout != nil, hasCurrentSummary && summary.isWorking {
                     workingState
@@ -96,6 +93,13 @@ struct WorkoutSummaryView: View {
         .navigationTitle("Workout Summary")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if workout != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Share Workout", systemImage: "square.and.arrow.up") { showingShare = true }
+                        .labelStyle(.iconOnly)
+                        .accessibilityIdentifier("shareWorkoutSummaryButton")
+                }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") {
                     summary.cancel()

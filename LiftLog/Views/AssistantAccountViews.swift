@@ -5,6 +5,7 @@ struct AssistantProviderPicker: View {
     @Environment(WorkoutAssistant.self) private var assistant
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     var compact = false
+    var fillsWidth = true
     static let switchingDisclosure = "Switching providers clears unsent questions and tags from every chat. Saved messages stay separate for each provider."
 
     var body: some View {
@@ -65,7 +66,8 @@ struct AssistantProviderPicker: View {
                 Image(systemName: compact ? "chevron.down" : "chevron.up.chevron.down")
                     .font(.caption).accessibilityHidden(true)
             }
-            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .frame(minWidth: fillsWidth ? 0 : nil, maxWidth: fillsWidth ? .infinity : nil,
+                   minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Provider, \(assistant.selectedProvider.displayName)")

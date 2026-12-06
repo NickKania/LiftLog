@@ -36,12 +36,17 @@ final class WorkoutShareUITests: XCTestCase {
         }
         XCTAssertTrue(summary.waitForExistence(timeout: 5))
         summary.tap()
-        XCTAssertTrue(app.buttons["shareWorkoutSummaryButton"].waitForExistence(timeout: 5))
-        app.buttons["shareWorkoutSummaryButton"].tap()
+        let toolbar = app.navigationBars["Workout Summary"]
+        let share = toolbar.buttons["shareWorkoutSummaryButton"]
+        let done = toolbar.buttons["closeWorkoutSummaryButton"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        XCTAssertEqual(share.label, "Share Workout")
+        XCTAssertTrue(done.isHittable)
+        share.tap()
         XCTAssertTrue(app.images["workoutSharePreview"].waitForExistence(timeout: 5))
         app.buttons["closeWorkoutShareButton"].tap()
-        XCTAssertTrue(app.buttons["closeWorkoutSummaryButton"].waitForExistence(timeout: 5))
-        app.buttons["closeWorkoutSummaryButton"].tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
         XCTAssertTrue(app.buttons["shareWorkoutButton"].waitForExistence(timeout: 5))
     }
 
