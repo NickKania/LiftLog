@@ -70,34 +70,39 @@ final class SetHeartRateUITests: XCTestCase {
         reveal(chart, in: app)
 
         let filter = app.buttons["workoutHeartRateFilterPicker"]
-        let next = app.buttons["workoutHeartRateNextSetButton"]
-        let previous = app.buttons["workoutHeartRatePreviousSetButton"]
-        let estimated = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "Est. window")).firstMatch
+        let pager = app.scrollViews["workoutHeartRateSetPager"]
+        let position = element("workoutHeartRateSetPosition", in: app)
+        let estimated = pager.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "Est. window")).firstMatch
 
-        reveal(next, in: app)
-        XCTAssertFalse(previous.isEnabled)
+        XCTAssertTrue(app.staticTexts["Session Heart Rate"].exists)
+        reveal(pager, in: app)
+        assertSetPosition("Set 1 of 2", on: position)
         XCTAssertFalse(estimated.exists)
-        next.tap()
-        XCTAssertTrue(previous.isEnabled)
-        XCTAssertFalse(next.isEnabled, "The fixture has two marked timed sets.")
-        previous.tap()
-        XCTAssertFalse(previous.isEnabled)
+        pager.swipeRight()
+        assertSetPosition("Set 1 of 2", on: position)
+        pager.swipeLeft()
+        assertSetPosition("Set 2 of 2", on: position)
+        pager.swipeLeft()
+        assertSetPosition("Set 2 of 2", on: position)
+        pager.swipeRight()
+        assertSetPosition("Set 1 of 2", on: position)
 
         for (title, reading) in [("Avg HR", "127 bpm"), ("Peak HR", "148 bpm"), ("60s Recovery", "-22 bpm")] {
-            let metric = app.descendants(matching: .any).matching(
+            let metric = pager.descendants(matching: .any).matching(
                 NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", title, reading)
             ).firstMatch
             reveal(metric, in: app)
         }
 
         choose("All sets", from: filter, in: app, upward: false)
-        reveal(next, in: app)
-        next.tap()
-        reveal(estimated, in: app)
-        XCTAssertTrue(next.isEnabled, "All sets includes the completion-only sets.")
+        reveal(pager, in: app)
+        assertSetPosition("Set 1 of 4", on: position)
+        pager.swipeLeft()
+        assertSetPosition("Set 2 of 4", on: position)
+        XCTAssertTrue(estimated.waitForExistence(timeout: 5))
         choose("Marked sets", from: filter, in: app, upward: false)
-        reveal(next, in: app)
-        XCTAssertFalse(previous.isEnabled)
+        reveal(pager, in: app)
+        assertSetPosition("Set 1 of 2", on: position)
         XCTAssertFalse(estimated.exists)
     }
 
@@ -181,6 +186,11 @@ final class SetHeartRateUITests: XCTestCase {
 
     private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch
+    }
+
+    private func assertSetPosition(_ value: String, on position: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: position)
+        XCTAssertEqual(XCTWaiter.wait(for: [matches], timeout: 5), .completed, file: file, line: line)
     }
 
     private func reveal(_ control: XCUIElement, in app: XCUIApplication, upward: Bool = true) {

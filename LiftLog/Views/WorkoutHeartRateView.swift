@@ -3,6 +3,8 @@ import SwiftUI
 
 struct WorkoutHeartRateView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let workout: WorkoutSession
     @State private var health: WorkoutHeartRateStore
     @State private var filter: SetHeartRateFilter = .allTimestamped
@@ -48,7 +50,6 @@ struct WorkoutHeartRateView: View {
             filter = hasMarkedSets == true ? .markedOnly : .allTimestamped
             selectedSetID = nil
         }
-        .onChange(of: filter) { _, _ in selectedSetID = nil }
     }
 
     private static func makeProvider() -> any WorkoutHealthDataProviding {
@@ -75,12 +76,12 @@ struct WorkoutHeartRateView: View {
         let selectedSet = sets.indices.contains(selectedIndex) ? sets[selectedIndex] : nil
 
         return VStack(alignment: .leading, spacing: 12) {
-            metricsLayout {
-                metric("Session Avg HR", value: correlation.sessionAverageHeartRate, pill: true)
-                metric("Session Peak HR", value: correlation.sessionPeakHeartRate, pill: true)
-            }
+            sessionStats(correlation)
             if correlation.hasTimestampedSets {
-                Picker("Show sets", selection: $filter) {
+                Picker("Show sets", selection: Binding(get: { filter }, set: {
+                    filter = $0
+                    selectedSetID = nil
+                })) {
                     ForEach(SetHeartRateFilter.allCases) { filter in
                         Text(filter.label).tag(filter)
                     }
@@ -93,26 +94,9 @@ struct WorkoutHeartRateView: View {
             Text("Heart Rate Timeline").font(.headline)
             timeline(correlation, sets: sets, selection: selectedSet?.id)
 
-            if let selectedSet {
-                metricsLayout {
-                    Button("Previous Set", systemImage: "chevron.left") {
-                        selectedSetID = sets[selectedIndex - 1].id
-                    }
-                    .disabled(selectedIndex == sets.startIndex)
-                    .liftGlassButton()
-                    .accessibilityIdentifier("workoutHeartRatePreviousSetButton")
-                    Button("Next Set", systemImage: "chevron.right") {
-                        selectedSetID = sets[selectedIndex + 1].id
-                    }
-                    .disabled(selectedIndex + 1 == sets.endIndex)
-                    .liftGlassButton()
-                    .accessibilityIdentifier("workoutHeartRateNextSetButton")
-                }
-
-                setMetrics(selectedSet)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(LiftTheme.insetSurface, in: RoundedRectangle(cornerRadius: 12))
+            if selectedSet != nil {
+                setPager(sets, selectedIndex: selectedIndex)
+                    .id(filter)
 
                 Text("Set Breakdown").font(.headline)
                 ForEach(sets) { set in
@@ -129,6 +113,104 @@ struct WorkoutHeartRateView: View {
 
             Text("Negative 60s recovery values show how many bpm heart rate fell after the set peak. Apple Watch measures heart rate about every five seconds during an active Watch workout; background readings are less frequent.")
                 .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func sessionStats(_ correlation: WorkoutHeartRateCorrelation) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label {
+                Text("Session Heart Rate")
+            } icon: {
+                Image(systemName: "heart.fill")
+                    .foregroundStyle(.pink)
+            }
+            .font(.subheadline.weight(.semibold))
+            .accessibilityAddTraits(.isHeader)
+            metricsLayout {
+                metric("Average", value: correlation.sessionAverageHeartRate, readingFont: .title3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                metric("Peak", value: correlation.sessionPeakHeartRate, readingFont: .title3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LiftTheme.insetSurface, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func setPager(_ sets: [SetHeartRateMetrics], selectedIndex: Int) -> some View {
+        let position = Text("Set \(selectedIndex + 1) of \(sets.count)")
+            .font(.caption.weight(.semibold))
+            .monospacedDigit()
+
+        return VStack(alignment: .leading, spacing: 6) {
+            if sets.count > 1 {
+                metricsLayout {
+                    position
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+                    swipeHint
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Selected set")
+                .accessibilityValue("Set \(selectedIndex + 1) of \(sets.count)")
+                .accessibilityIdentifier("workoutHeartRateSetPosition")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: moveSet(in: sets, from: selectedIndex, by: 1)
+                    case .decrement: moveSet(in: sets, from: selectedIndex, by: -1)
+                    @unknown default: break
+                    }
+                }
+                .focusable()
+                .onKeyPress(.leftArrow) {
+                    moveSet(in: sets, from: selectedIndex, by: layoutDirection == .leftToRight ? -1 : 1)
+                    return .handled
+                }
+                .onKeyPress(.rightArrow) {
+                    moveSet(in: sets, from: selectedIndex, by: layoutDirection == .leftToRight ? 1 : -1)
+                    return .handled
+                }
+            } else {
+                position
+            }
+
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    ForEach(sets) { set in
+                        setMetrics(set)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .background(LiftTheme.insetSurface, in: RoundedRectangle(cornerRadius: 12))
+                            .containerRelativeFrame(.horizontal)
+                            .accessibilityHidden(set.id != sets[selectedIndex].id)
+                            .id(set.id)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: Binding(get: { sets[selectedIndex].id }, set: { id in
+                if let id { selectedSetID = id }
+            }))
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .accessibilityIdentifier("workoutHeartRateSetPager")
+        }
+    }
+
+    private var swipeHint: some View {
+        Label("Swipe for sets", systemImage: "arrow.left.and.right")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    private func moveSet(in sets: [SetHeartRateMetrics], from index: Int, by offset: Int) {
+        let destination = index + offset
+        guard sets.indices.contains(destination) else { return }
+        withAnimation(reduceMotion ? nil : .easeInOut) {
+            selectedSetID = sets[destination].id
         }
     }
 
@@ -196,7 +278,7 @@ struct WorkoutHeartRateView: View {
         }
     }
 
-    private func metric(_ title: String, value: Double?, signed: Bool = false, pill: Bool = false) -> some View {
+    private func metric(_ title: String, value: Double?, signed: Bool = false, readingFont: Font = .caption) -> some View {
         let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0))
         let reading = value.map {
             "\($0.formatted(signed ? format.sign(strategy: .always(includingZero: false)) : format)) bpm"
@@ -204,11 +286,9 @@ struct WorkoutHeartRateView: View {
 
         return VStack(alignment: .leading, spacing: 2) {
             Text(title).foregroundStyle(.secondary)
-            Text(reading).fontWeight(.semibold).monospacedDigit()
+            Text(reading).font(readingFont.weight(.semibold)).monospacedDigit()
         }
         .font(.caption)
-        .padding(pill ? 8 : 0)
-        .background(pill ? LiftTheme.insetSurface : .clear, in: RoundedRectangle(cornerRadius: 12))
         .accessibilityElement(children: .combine)
     }
 }
