@@ -5,6 +5,22 @@ final class WorkoutSummaryUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
     @MainActor
+    func testProviderPickerIsCompactAndChangesSelection() {
+        let app = launchFixture(reset: true, onDevice: true)
+        finishFixtureWorkout(in: app)
+
+        let picker = app.buttons["assistantProviderPicker"]
+        reveal(picker, in: app)
+        let facts = app.otherElements["workoutSummarySavedStats"]
+        XCTAssertLessThan(picker.frame.width, facts.frame.width * 0.85)
+        XCTAssertEqual(picker.value as? String, "Apple Intelligence")
+
+        chooseSummaryProvider("ChatGPT", in: app)
+        XCTAssertEqual(picker.value as? String, "ChatGPT")
+        XCTAssertLessThan(picker.frame.width, facts.frame.width * 0.85)
+    }
+
+    @MainActor
     func testSummaryRendersWideMarkdownTableAndNextSessionList() {
         let app = launchFixture(reset: true)
         finishFixtureWorkout(in: app)
@@ -246,12 +262,7 @@ final class WorkoutSummaryUITests: XCTestCase {
 
     @MainActor
     private func checkLoadingCard(includeHealth: Bool, largeText: Bool) {
-        var arguments: [String] = []
-        if !largeText {
-            arguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
-        }
-        let app = launchFixture(reset: true, delayed: true, largeText: largeText,
-                                additionalArguments: arguments)
+        let app = launchFixture(reset: true, delayed: true, largeText: largeText)
         finishFixtureWorkout(in: app)
         if includeHealth { setToggle("workoutSummaryIncludeHealthToggle", enabled: true, in: app) }
         let generate = app.buttons["workoutSummaryGenerateButton"]
@@ -372,9 +383,8 @@ final class WorkoutSummaryUITests: XCTestCase {
         if reset { arguments.append("--reset-ui-testing") }
         if error { arguments.append("--workout-summary-error-ui-fixture") }
         if delayed { arguments.append("--workout-summary-delayed-ui-fixture") }
-        if largeText {
-            arguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-        }
+        let contentSize = largeText ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"
+        arguments += ["-UIPreferredContentSizeCategoryName", contentSize]
         app.launchArguments = arguments + additionalArguments
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["Workout"].waitForExistence(timeout: 10))
