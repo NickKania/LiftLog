@@ -53,18 +53,19 @@ private struct LiftCanvas: ViewModifier {
 private struct LiftGlassButton: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let prominent: Bool
+    let borderShape: ButtonBorderShape
 
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 26, *), !reduceTransparency {
             if prominent {
-                content.buttonStyle(.glassProminent).buttonBorderShape(.capsule)
+                content.buttonStyle(.glassProminent).buttonBorderShape(borderShape)
             } else {
-                content.buttonStyle(.glass).buttonBorderShape(.capsule)
+                content.buttonStyle(.glass).buttonBorderShape(borderShape)
             }
         } else if prominent {
-            content.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+            content.buttonStyle(.borderedProminent).buttonBorderShape(borderShape)
         } else {
-            content.buttonStyle(.bordered).buttonBorderShape(.capsule)
+            content.buttonStyle(.bordered).buttonBorderShape(borderShape)
         }
     }
 }
@@ -114,8 +115,8 @@ extension View {
 
     func liftActionDock() -> some View { modifier(LiftActionDock()) }
 
-    func liftGlassButton(prominent: Bool = false) -> some View {
-        modifier(LiftGlassButton(prominent: prominent))
+    func liftGlassButton(prominent: Bool = false, borderShape: ButtonBorderShape = .capsule) -> some View {
+        modifier(LiftGlassButton(prominent: prominent, borderShape: borderShape))
     }
 
     func liftGlassSurface(cornerRadius: CGFloat = LiftTheme.cardRadius, interactive: Bool = true) -> some View {

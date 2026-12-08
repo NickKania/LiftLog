@@ -37,7 +37,11 @@ struct WorkoutHeartRateView: View {
                 Text("Load Apple Health to align heart rate readings with your sets. Readings stay in memory on this device and aren't saved or backed up.")
                     .font(.subheadline).foregroundStyle(.secondary)
                 Button("Load Apple Health", systemImage: "heart", action: load)
-                    .liftGlassButton(prominent: true)
+                    .labelStyle(InlineButtonLabelStyle())
+                    .liftGlassButton(
+                        prominent: true,
+                        borderShape: dynamicTypeSize.isAccessibilitySize ? .roundedRectangle(radius: 20) : .capsule
+                    )
                     .accessibilityIdentifier("loadWorkoutHeartRateButton")
             }
         }
@@ -290,5 +294,16 @@ struct WorkoutHeartRateView: View {
         }
         .font(.caption)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct InlineButtonLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon
+                .accessibilityHidden(true)
+            configuration.title
+                .multilineTextAlignment(.leading)
+        }
     }
 }
