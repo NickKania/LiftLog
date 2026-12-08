@@ -146,11 +146,54 @@ final class SetHeartRateUITests: XCTestCase {
         XCTAssertTrue(load.label.contains("Load Set Heart Rate"))
     }
 
-    private func launch(withHeartRateFixture: Bool = false) -> XCUIApplication {
+    func testWorkoutDetailLoadAppleHealthButtonHasBalancedInlineIconAndAccessibilityLayout() throws {
+        let standardApp = launch(withHeartRateFixture: true, contentSize: "UICTContentSizeCategoryL")
+        do {
+            defer { standardApp.terminate() }
+            openHistory("Fixture Upper Body", in: standardApp)
+
+            let load = standardApp.buttons["loadWorkoutHeartRateButton"]
+            reveal(load, in: standardApp)
+            XCTAssertEqual(load.label, "Load Apple Health")
+
+            let insets = try XCTUnwrap(
+                prominentButtonForegroundInsets(in: load.screenshot().image),
+                "Expected visible foreground icon and label inside the Load Apple Health button"
+            )
+            XCTAssertLessThanOrEqual(
+                abs(insets.leading - insets.trailing),
+                6,
+                "Expected balanced leading (\(insets.leading)pt) and trailing (\(insets.trailing)pt) insets inside Load Apple Health button"
+            )
+            XCTAssertLessThan(
+                insets.leading,
+                insets.pillWidth * 0.20,
+                "Expected visible leading icon without list-row gutter (leading=\(insets.leading)pt, width=\(insets.pillWidth)pt)"
+            )
+        }
+
+        let largeApp = launch(withHeartRateFixture: true, contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
+        defer { largeApp.terminate() }
+        openHistory("Fixture Upper Body", in: largeApp)
+
+        let load = largeApp.buttons["loadWorkoutHeartRateButton"]
+        reveal(load, in: largeApp)
+        XCTAssertEqual(load.label, "Load Apple Health")
+        XCTAssertGreaterThanOrEqual(load.frame.minX, largeApp.frame.minX)
+        XCTAssertLessThanOrEqual(load.frame.maxX, largeApp.frame.maxX)
+
+        load.tap()
+        XCTAssertTrue(element("workoutHeartRateChart", in: largeApp).waitForExistence(timeout: 5))
+    }
+
+    private func launch(withHeartRateFixture: Bool = false, contentSize: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--reset-ui-testing", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if withHeartRateFixture {
             app.launchArguments += ["--health-dashboard-ui-fixture", "--set-heart-rate-ui-fixture"]
+        }
+        if let contentSize {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", contentSize]
         }
         app.launch()
         return app
@@ -191,6 +234,72 @@ final class SetHeartRateUITests: XCTestCase {
     private func assertSetPosition(_ value: String, on position: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: position)
         XCTAssertEqual(XCTWaiter.wait(for: [matches], timeout: 5), .completed, file: file, line: line)
+    }
+
+    private func prominentButtonForegroundInsets(in image: UIImage) -> (leading: CGFloat, trailing: CGFloat, pillWidth: CGFloat)? {
+        guard let cgImage = image.cgImage else { return nil }
+        let width = cgImage.width
+        let height = cgImage.height
+        let scale = max(image.scale, 1)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let rendered = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let baseAddress = buffer.baseAddress,
+                  let context = CGContext(
+                      data: baseAddress,
+                      width: width,
+                      height: height,
+                      bitsPerComponent: 8,
+                      bytesPerRow: width * 4,
+                      space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                  ) else { return false }
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard rendered else { return nil }
+
+        var minX = width, maxX = -1, minY = height, maxY = -1
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = (y * width + x) * 4
+                let r = pixels[offset], g = pixels[offset + 1], b = pixels[offset + 2]
+                if b > 180 && r < 90 && g > 90 {
+                    if x < minX { minX = x }
+                    if x > maxX { maxX = x }
+                    if y < minY { minY = y }
+                    if y > maxY { maxY = y }
+                }
+            }
+        }
+        guard maxX > minX, maxY > minY else { return nil }
+
+        let pillWidth = maxX - minX
+        let pillHeight = maxY - minY
+        let edgeInset = Int(4 * scale)
+        guard pillWidth > edgeInset * 2 else { return nil }
+
+        let bandStartY = minY + Int(Double(pillHeight) * 0.35)
+        let bandEndY = minY + Int(Double(pillHeight) * 0.65)
+        var firstWhiteX = pillWidth
+        var lastWhiteX = -1
+        for y in bandStartY..<bandEndY {
+            for x in (minX + edgeInset)..<(maxX - edgeInset) {
+                let offset = (y * width + x) * 4
+                let r = pixels[offset], g = pixels[offset + 1], b = pixels[offset + 2]
+                if r > 180 && g > 180 && b > 180 {
+                    let relativeX = x - minX
+                    if relativeX < firstWhiteX { firstWhiteX = relativeX }
+                    if relativeX > lastWhiteX { lastWhiteX = relativeX }
+                }
+            }
+        }
+        guard lastWhiteX >= firstWhiteX else { return nil }
+
+        return (
+            leading: CGFloat(firstWhiteX) / scale,
+            trailing: CGFloat(pillWidth - lastWhiteX) / scale,
+            pillWidth: CGFloat(pillWidth) / scale
+        )
     }
 
     private func reveal(_ control: XCUIElement, in app: XCUIApplication, upward: Bool = true) {
